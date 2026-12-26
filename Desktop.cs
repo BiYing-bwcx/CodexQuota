@@ -66,15 +66,37 @@ record DesktopTransfer(string Slot,string Original,string Incoming)
 }
 static class Desktop
 {
-    public static void Launch(){
+    static void Launch(){
         var alias=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Microsoft","WindowsApps","chatgpt-desktop.exe");
         try{
             if(File.Exists(alias)){
                 using var app=Process.Start(new ProcessStartInfo(alias){UseShellExecute=true});
-                if(app!=null)return;
+                // Shell activation may succeed without returning a process handle.
+                return;
             }
         }catch(System.ComponentModel.Win32Exception){}
-        using var fallback=Process.Start(new ProcessStartInfo("codex://"){UseShellExecute=true});
+        try{
+            using var app=Process.Start(new ProcessStartInfo("explorer.exe"){
+                UseShellExecute=false,ArgumentList={@"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App"}
+            });
+        }catch(System.ComponentModel.Win32Exception){
+            using var fallback=Process.Start(new ProcessStartInfo("codex://"){UseShellExecute=true});
+        }
+    }
+    internal static async Task EnsureWindow(Func<bool> ready,Func<bool> running,Action start,CancellationToken ct){
+        ct.ThrowIfCancellationRequested();
+        if(ready())return;
+        if(!running())start();
+        for(int i=0;i<80;i++){
+            await Task.Delay(375,ct);
+            if(ready())return;
+        }
+        throw new Problem(running()?"客户端进程已运行，但 30 秒内未检测到主窗口":"未检测到客户端启动，请检查桌面端安装");
+    }
+    public static Task StartOnce(CancellationToken token)=>EnsureWindow(
+        ClientControl.ShowDesktopWindow,Terminals.ObserveDesktop,Launch,token);
+    public static void Open(){
+        if(!ClientControl.ShowDesktopWindow())Launch();
     }
     public static async Task Verify(Profile profile,CancellationToken token){
         using var client=new Codex(profile);

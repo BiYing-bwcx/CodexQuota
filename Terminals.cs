@@ -7,13 +7,13 @@ namespace CodexQuota;
 // interactive terminals, editor integrations and jobs belonging to other projects.
 sealed class Terminals : IDisposable
 {
-    record LaunchSpec(Profile Account,string Directory);
-    readonly Dictionary<Process,LaunchSpec> opened=new();
-    LaunchSpec? previous;
+    readonly Dictionary<Process,Profile> opened=new();
     readonly Func<Profile,string,Process> launch;
     public Terminals(Func<Profile,string,Process>? start=null)=>launch=start??Start;
     static Process Start(Profile p,string directory){
         var info=Codex.StartInfo(p);
+        if(string.Equals(info.Environment["TERM"],"dumb",StringComparison.OrdinalIgnoreCase))
+            info.Environment.Remove("TERM");
         info.WorkingDirectory=directory;
         info.ArgumentList.Add("--no-daemon");
         return Process.Start(info)??throw new Problem("无法打开终端");
@@ -21,7 +21,7 @@ sealed class Terminals : IDisposable
     public void Open(Profile p,string directory){
         Prune();
         var proc=launch(p,directory);
-        opened.Add(proc,new(p,directory));
+        opened.Add(proc,p);
     }
     void Prune(){
         foreach(var proc in opened.Keys.Where(x=>x.HasExited).ToArray()){
@@ -29,7 +29,7 @@ sealed class Terminals : IDisposable
         }
     }
     public int Count {get{Prune();return opened.Count;}}
-    public bool Owns(Profile p){Prune();return opened.Values.Any(spec=>spec.Account==p);}
+    public bool Owns(Profile p){Prune();return opened.ContainsValue(p);}
     public static bool ObserveDesktop(){
         using var scan=Scan();
         return scan.Apps.Count>0;
@@ -112,23 +112,11 @@ sealed class Terminals : IDisposable
     }
     public async Task CloseForSwitch(CancellationToken ct){
         Prune();
-        foreach(var (proc,spec) in opened.ToArray()){
+        foreach(var proc in opened.Keys.ToArray()){
             ct.ThrowIfCancellationRequested();
-            if(proc.HasExited)continue;
-            await End(proc);
-            previous=spec;
+            if(!proc.HasExited)await End(proc);
             opened.Remove(proc);proc.Dispose();
         }
-    }
-    public int Reopen(Profile? target,Action<Profile,string> log){
-        var spec=previous;
-        previous=null;
-        var account=target??spec?.Account;
-        if(account==null||Count!=0)return 0;
-        var dir=spec?.Directory;
-        if(!Directory.Exists(dir))dir=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        try{Open(account,dir);return 1;}
-        catch(Exception ex){log(account,"终端重开失败 · "+Engine.Explain(ex));return 0;}
     }
     public void Dispose(){
         foreach(var p in opened.Keys)p.Dispose();

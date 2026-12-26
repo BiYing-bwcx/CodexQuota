@@ -32,6 +32,19 @@ static class ClientControl
                 &&path.EndsWith(@"\app\ChatGPT.exe",StringComparison.OrdinalIgnoreCase);
         }catch{return false;}
     }
+    public static bool ShowDesktopWindow(){
+        using var scan=Terminals.Scan();
+        foreach(var app in scan.Apps){
+            try{
+                var handle=app.MainWindowHandle;
+                if(handle==0||app.HasExited)continue;
+                if(IsIconic(handle))ShowWindowAsync(handle,9);
+                SetForegroundWindow(handle);
+                return true;
+            }catch(InvalidOperationException){}
+        }
+        return false;
+    }
     public static int Repair(){
         if(Present()||created<0xc000)return 0;
         var apps=Process.GetProcessesByName("ChatGPT");

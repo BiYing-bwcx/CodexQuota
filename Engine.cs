@@ -56,6 +56,20 @@ class Engine(Store db, Action changed, Action<string> notice)
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(35000);
             using var client=new Codex(p);
+            // Read the active identity before the quota endpoint. A desktop account
+            // can change while rateLimits/read is temporarily unavailable.
+            var identity=await client.Identity(p,timeout.Token);
+            if(p.Last!=null&&p.Last.Key!=identity.Key){
+                if(p.Id=="default"){
+                    if(Switching||db.Profiles.Any(x=>x.Last?.Key==identity.Key&&x.Busy!="")){
+                        p.Error="正在核对当前账号";p.Next=Store.Now+3;return;
+                    }
+                    db.MatchDesktop(p,p.Last with {Key=identity.Key,Mask=identity.Mask,Plan=identity.Plan});
+                    return;
+                }
+                p.NeedsLogin=true;
+                throw new Problem("登录与原账号不符，请重新授权原账号");
+            }
             var s=await client.Inspect(p,timeout.Token);
             var previous=p.Last;
             var now=Store.Now;
@@ -111,7 +125,7 @@ class Engine(Store db, Action changed, Action<string> notice)
     }
     internal void RecordFailure(Profile p,string error,bool reading){
         var failures=++p.Failures;
-        var temporary=reading&&!p.NeedsLogin&&!error.Contains("登录失效")&&!error.Contains("请先登录")&&!error.Contains("被拒绝");
+        var temporary=reading&&!p.NeedsLogin&&!error.Contains("请先登录")&&!error.Contains("被拒绝");
         var delay=error.Contains("过于频繁")?120:failures switch{1=>6,2=>18,3=>45,4=>90,_=>180};
         p.Next=Store.Now+delay;
         if(failures<=3||p.Error!=error)db.Log(p,$"{error} · 第 {failures} 次失败，{delay} 秒后重试");

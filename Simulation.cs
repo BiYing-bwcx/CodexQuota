@@ -45,6 +45,7 @@ static class Simulation
         return 0;
     }
     static async Task Test(){
+        Desk.TestRows();
         var db=new Store();db.Profiles.Clear();
         foreach(var key in new[]{"a","b","a","blocked"}){
             var p=new Profile{Id=Guid.NewGuid().ToString("N"),Name=key};
@@ -99,9 +100,13 @@ static class Simulation
             await manager.CloseForSwitch(CancellationToken.None);
             if(!watch.HasExited||unrelated.HasExited||manager.Count!=0)throw new Exception("wrong terminal closed");
             var next=db.Profiles[1];
-            if(manager.Reopen(next,db.Log)!=1||manager.Reopen(next,db.Log)!=0||launched.Count!=4||
-                launched[^1].Process.HasExited||launched[^1].Profile!=next||launched[^1].Path!=dir)
-                throw new Exception("reopen one target account and directory");
+            int launches=0,checks=0;
+            await Desktop.EnsureWindow(()=>++checks>=3,()=>false,()=>launches++,CancellationToken.None);
+            await Desktop.EnsureWindow(()=>true,()=>true,()=>launches++,CancellationToken.None);
+            checks=0;
+            await Desktop.EnsureWindow(()=>++checks>=2,()=>true,()=>launches++,CancellationToken.None);
+            if(launches!=1||launched.Count!=3||manager.Count!=0)
+                throw new Exception("expected one desktop window, no interactive CLI");
             int scans=0;
             Terminals.Inventory FakeScan(){
                 var batch=new Terminals.Inventory();
@@ -111,7 +116,7 @@ static class Simulation
                 return batch;
             }
             await Terminals.Drain(FakeScan,CancellationToken.None);
-            if(scans!=6||unrelated.HasExited||manager.Count!=1)throw new Exception("rescan after respawn");
+            if(scans!=6||unrelated.HasExited||manager.Count!=0)throw new Exception("rescan after respawn");
             if(db.Profiles.Any(p=>p.Checked!=0||p.Busy!=""))throw new Exception("poll during switch");
             engine.Switching=false;
             engine.ResumeMonitoring();
@@ -173,7 +178,7 @@ static class Simulation
             t.Stop();
             try{
                 await Test();
-                File.WriteAllText(output,"PASS: separate replies, duplicate, exhausted week, restart. Desktop: 4 recovery points, reverse, file collision guard. Terminals: cancel, reopen once with target account, drain respawns, preserve unrelated process, resume monitoring.");
+                File.WriteAllText(output,"PASS: separate replies, duplicate, exhausted week, restart. Desktop: 4 recovery points, reverse, file collision guard, four profile display and scrolling, one desktop launch, no interactive CLI, delayed window, drain respawns, preserve unrelated process, resume monitoring.");
                 result=0;
             }catch(Exception e){File.WriteAllText(output,e.ToString());}
             finally{Application.ExitThread();}

@@ -50,6 +50,40 @@ class Desk:Form
         b.SetBounds(x,y,w,34);b.Click+=(_,_)=>click();parent.Controls.Add(b);return b;
     }
     static readonly Icon appIcon=LoadIcon(SystemInformation.IconSize);
+    [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern void SHChangeNotify(int change,uint flags,string item,nint unused);
+    internal static void RefreshPinnedIcon(){
+        // Keep the existing pin and target. Do not replace a user's custom icon.
+        try{
+            var exe=Application.ExecutablePath;
+            var pin=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar",Path.GetFileNameWithoutExtension(exe)+".lnk");
+            if(!File.Exists(pin)||(File.GetAttributes(pin)&FileAttributes.ReparsePoint)!=0)return;
+            var type=Type.GetTypeFromProgID("WScript.Shell");
+            if(type==null)return;
+            dynamic shell=Activator.CreateInstance(type)!;
+            dynamic link=shell.CreateShortcut(pin);
+            if(!string.Equals((string)link.TargetPath,exe,StringComparison.OrdinalIgnoreCase))return;
+            var file=Path.Combine(Store.Root,"CodexQuota-clock.ico");
+            string current=link.IconLocation;
+            if(current.Length!=0&&current!=",0"&&!current.Equals(exe+",0",StringComparison.OrdinalIgnoreCase)
+                &&!current.Equals(file+",0",StringComparison.OrdinalIgnoreCase))return;
+            using var source=typeof(Desk).Assembly.GetManifestResourceStream("CodexQuota.ico")!;
+            using var data=new MemoryStream();
+            source.CopyTo(data);
+            if(!File.Exists(file)||!File.ReadAllBytes(file).AsSpan().SequenceEqual(data.ToArray())){
+                var temp=file+"."+Guid.NewGuid().ToString("N");
+                File.WriteAllBytes(temp,data.ToArray());
+                File.Move(temp,file,true);
+            }
+            if(!current.Equals(file+",0",StringComparison.OrdinalIgnoreCase)){
+                link.IconLocation=file+",0";
+                link.Save();
+            }
+            SHChangeNotify(0x2000,5,file,0);
+            SHChangeNotify(0x2000,5,pin,0);
+        }catch(Exception e){System.Diagnostics.Debug.WriteLine(e.GetType().Name);}
+    }
     static readonly Icon trayIcon=LoadIcon(SystemInformation.SmallIconSize);
     static Icon LoadIcon(Size size){
         using var stream=typeof(Desk).Assembly.GetManifestResourceStream("CodexQuota.ico")
@@ -168,23 +202,13 @@ class Desk:Form
         engine.Tick();UpdateView();
     }
     async Task Switch(Profile? target){
-        if(engine.Switching||exiting)return;
+        if(Locked&&target!=null||engine.Switching||exiting)return;
         if(target?.Id=="default"){
-            try{Desktop.Launch();}catch{MessageBox.Show(this,"无法自动打开客户端，请从开始菜单打开 ChatGPT。");}
+            try{Desktop.Open();}catch(Exception ex){MessageBox.Show(this,"无法打开客户端 · "+Engine.Explain(ex));}
             return;
         }
         var current=db.Profiles.Single(p=>p.Id=="default");
-        if(target!=null){
-            string count;
-            try{using var scan=Terminals.Scan();count=$"检测到 {scan.Apps.Count} 个桌面进程、{scan.Cli.Count} 个 CLI 及后台进程。";}
-            catch(Exception ex){MessageBox.Show(this,Engine.Explain(ex));return;}
-            var prompt=$"从 {current.Name}（{current.Last?.Mask}）切换到 {target.Name}（{target.Last?.Mask}）？\n\n"+
-                count+" 一个窗口可能包含多个进程。\n\n"+
-                "将关闭本次 Windows 会话中的 ChatGPT 客户端及所有识别到的 Codex CLI，包括独立终端和编辑器的 Codex 后台。未退出的进程会被强制结束，未保存的输入和运行中的任务可能丢失。请先保存工作。\n\n"+
-                "换号后只打开一个桌面客户端和一个目标账号的 CLI。";
-            if(MessageBox.Show(this,prompt,"一键换号",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)!=DialogResult.OK)return;
-            if(current.Id!="default"||target.Id=="default"||target.NeedsLogin)return;
-        }
+        if(target!=null&&(!db.Profiles.Contains(target)||target.NeedsLogin))return;
         using var cts=new CancellationTokenSource(TimeSpan.FromMinutes(5));
         switching=cts;engine.Switching=true;
         var ct=cts.Token;
@@ -198,6 +222,12 @@ class Desk:Form
             ct.ThrowIfCancellationRequested();
         }
         try{
+            if(target!=null){
+                for(int left=3;left>0;left--){
+                    ShowStep($"切换到 {target.Name} · {left} 秒后关闭客户端和 Codex 终端，未保存的任务可能丢失");
+                    await Task.Delay(1000,ct);
+                }
+            }
             ShowStep("正在结束后台额度查询…");
             while(db.Profiles.Any(p=>p.Busy!=""))await Task.Delay(250,ct);
             ct.ThrowIfCancellationRequested();
@@ -232,25 +262,28 @@ class Desk:Form
             operation.Complete(db);
             finished=true;
             db.Log(target,"已切为客户端默认账号");engine.Save();
-            Rebuild();
-            ShowStep("正在打开客户端…");
-            if(!Terminals.ObserveDesktop())Desktop.Launch();
+            // A switch only changes profile IDs. Keep all row controls alive.
+            cancel.Enabled=false;
+            ShowStep("账号已切换，正在等待客户端主窗口…");
+            await Desktop.StartOnce(CancellationToken.None);
+            db.Log(target,"已检测到客户端主窗口");
             Notify("客户端默认账号已切换为 "+target.Name);
         }catch(Exception ex){
             if(exiting)return;
-            var hint=finished?"账号已切换，请从开始菜单打开 ChatGPT。":
+            var hint=finished?"已切换账号 · "+Engine.Explain(ex)+"。可点「打开客户端」重试。":
                 db.Transfer!=null?"切换尚未完成，已暂停监控。请退出客户端并重启助手以恢复。\n"+Engine.Explain(ex):
                 ex is OperationCanceledException?"已取消或等待超时，原登录保持不变。":Engine.Explain(ex);
             db.Log(target??current,hint);engine.Save();
-            if(ex is not OperationCanceledException||db.Transfer!=null)MessageBox.Show(this,hint,"客户端登录");
+            if(ex is not OperationCanceledException||db.Transfer!=null)Notify(hint);
         }finally{
-            switching=null;engine.Switching=false;switchStatus="";
             if(!exiting){
+                if(db.Transfer==null&&!finished&&relaunch){
+                    try{cancel.Enabled=false;ShowStep("正在重新打开原账号的客户端…");await Desktop.StartOnce(CancellationToken.None);}
+                    catch(Exception ex){db.Log(current,"恢复客户端失败 · "+Engine.Explain(ex));}
+                }
+                switching=null;engine.Switching=false;switchStatus="";cancel.Enabled=true;
                 if(db.Transfer==null){
-                    if(!finished&&relaunch)try{if(!Terminals.ObserveDesktop())Desktop.Launch();}catch{Notify("请从开始菜单重新打开客户端。");}
-                    var reopened=terminals.Reopen(finished?target:null,db.Log);
-                    if(finished&&reopened==0)Notify("换号完成，终端未启动，请查看最近活动。");
-                    if(finished)db.Log(target!,"已恢复额度监测"+(reopened>0?$"，重开 {reopened} 个终端":""));
+                    if(finished)db.Log(target!,"已恢复后台额度监测");
                     engine.ResumeMonitoring();
                 }
                 UpdateView();
@@ -278,27 +311,74 @@ class Desk:Form
         if(MessageBox.Show(this,"从监控列表移除 "+p.Name+"？\n仅移除监控记录，Codex 的登录目录将保留在本机。\n"+p.Home,"移除账号",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
         db.Profiles.Remove(p);db.Log(p,"已从监控列表移除");engine.Save();Rebuild();
     }
+#if DEBUG
+    internal static void TestRows(){
+        var data=new Store();
+        for(int i=1;i<4;i++)data.Profiles.Add(new Profile{Id=Guid.NewGuid().ToString("N"),Name="test"+i});
+        using var form=new Desk(data,demo:true);
+        form.Show();
+        try{
+            for(int i=0;i<12;i++){
+                var old=data.Profiles.Single(p=>p.Id=="default");
+                var next=data.Profiles[(i+1)%4];
+                if(i%2!=0)form.list.ScrollControlIntoView(form.rows[^1].row);
+                (old.Id,next.Id)=(next.Id,old.Id);
+                if(i==4){
+                    form.rows[1].row.Dispose();
+                    form.UpdateView();
+                }else if(i==6){
+                    var removed=data.Profiles[^1];
+                    data.Profiles.Remove(removed);form.Rebuild();
+                    data.Profiles.Add(removed);form.Rebuild();
+                }else if(i%3==0)form.Rebuild();
+                else form.UpdateView();
+                Application.DoEvents();
+                if(form.list.Controls.Count!=4||form.rows.Any(x=>x.row.IsDisposed||x.row.Parent!=form.list)||
+                   !form.rows.Any(x=>x.row.Visible&&x.row.Bounds.IntersectsWith(form.list.ClientRectangle)))
+                    throw new Exception("account rows missing");
+            }
+        }finally{form.Quit();}
+    }
+#endif
+    bool arranging;
     void Rebuild(){
-        foreach(var pair in rows)pair.row.Dispose();
-        rows.Clear();list.AutoScrollPosition=Point.Empty;
-        foreach(var p in db.Profiles){
-            var row=new Row(this,p);rows.Add((p,row));list.Controls.Add(row);
-        }
+        // A scrollbar disappearing raises Resize synchronously, even during Dispose.
+        if(arranging)return;
+        arranging=true;
+        list.SuspendLayout();
+        try{
+            foreach(var pair in rows.ToArray()){
+                if(!pair.row.IsDisposed&&pair.row.Parent==list&&db.Profiles.Contains(pair.profile))continue;
+                rows.Remove(pair);
+                pair.row.Dispose();
+            }
+            foreach(var p in db.Profiles){
+                if(rows.Any(x=>x.profile==p))continue;
+                var row=new Row(this,p);rows.Add((p,row));list.Controls.Add(row);
+            }
+        }finally{try{list.ResumeLayout();}finally{arranging=false;}}
         LayoutRows();UpdateView();
     }
     void LayoutRows(){
-        if(rows.Count==0||rows.Count!=db.Profiles.Count)return;
+        if(arranging||exiting||IsDisposed||Disposing||rows.Count==0||rows.Count!=db.Profiles.Count)return;
         var ordered=db.Ordered(weekSort.Checked,fiveSort.Checked).ToList();
         rows.Sort((a,b)=>ordered.IndexOf(a.profile).CompareTo(ordered.IndexOf(b.profile)));
-        var i=0;
-        var y=list.AutoScrollPosition.Y;
-        list.SuspendLayout();
-        foreach(var pair in rows)pair.row.SetBounds(0,y+152*i++,Math.Max(755,list.ClientSize.Width-2),143);
-        list.ResumeLayout();
+        arranging=true;
+        try{
+            for(int pass=0;pass<2;pass++){
+                int width=list.ClientSize.Width,y=list.AutoScrollPosition.Y;
+                list.SuspendLayout();
+                try{
+                    for(int i=0;i<rows.Count;i++)
+                        rows[i].row.SetBounds(0,y+152*i,Math.Max(755,width-2),143);
+                }finally{list.ResumeLayout();}
+                if(width==list.ClientSize.Width&&y==list.AutoScrollPosition.Y)break;
+            }
+        }finally{arranging=false;}
     }
     void UpdateView(){
-        if(exiting||IsDisposed)return;
-        if(rows.Count!=db.Profiles.Count){Rebuild();return;}
+        if(exiting||IsDisposed||arranging)return;
+        if(rows.Count!=db.Profiles.Count||rows.Any(x=>x.row.IsDisposed||x.row.Parent!=list||!db.Profiles.Contains(x.profile))){Rebuild();return;}
         if(!rows.Select(x=>x.profile).SequenceEqual(db.Ordered(weekSort.Checked,fiveSort.Checked)))LayoutRows();
         var now=Store.Now;
         refresh.Enabled=pause.Enabled=!Locked;
@@ -307,13 +387,17 @@ class Desk:Form
         pause.Text=db.Paused?"恢复自动":"暂停自动";
         summary.Text=$"{db.Profiles.Count} 个登录配置   /   {(db.Paused?"自动请求已暂停":db.Profiles.Count(p=>p.Auto)+" 个启用自动 ok")}   /   每 2 分钟刷新，重置后复查";
         foreach(var pair in rows)pair.row.RefreshData(now);
+        // RefreshData can change a profile's quota and therefore its sort key.
+        // Re-evaluate after painting the new values, not only before polling.
+        if(!rows.Select(x=>x.profile).SequenceEqual(db.Ordered(weekSort.Checked,fiveSort.Checked)))
+            LayoutRows();
         var first=db.Profiles.FirstOrDefault(p=>p.Id=="default"&&p.Last!=null&&p.Error=="");
         tray.Text=first==null?"Codex 额度助手":$"Codex  ·  {first.Name}   5h {LeftText(first.Last!.Five)}   周 {LeftText(first.Last.Week)}";
         if(log.Items.Count!=Math.Max(1,db.Events.Count)||db.Events.Count>0&&(string?)log.Items[0]!=db.Events[0]){
             log.BeginUpdate();log.Items.Clear();log.Items.AddRange(db.Events.Count==0?["  暂无记录"]:db.Events.ToArray());log.EndUpdate();
         }
         status.Text=engine.Switching?switchStatus:db.Transfer!=null?"登录切换待恢复，监控已暂停。请关闭客户端并重启助手。":
-            engine.SavingFailed?"本地记录写入失败，已阻止新的自动请求。":"客户端登录可复用已授权账号。自动 ok 会消耗少量额度，关闭窗口后继续在托盘运行。";
+            engine.SavingFailed?"本地记录写入失败，已阻止新的自动请求。":"换号会关闭客户端及 Codex 终端，请先保存。自动 ok 会消耗额度。关闭窗口后继续托盘监测。";
         status.ForeColor=engine.SavingFailed||db.Transfer!=null?Color.Firebrick:engine.Switching?teal:muted;
     }
     static string LeftText(Window? w)=>w==null?"—":$"{100-w.Used:0.#}%";
@@ -350,11 +434,26 @@ class Desk:Form
             },true);
             var menu=new ContextMenuStrip();
             menu.Items.Add("浏览器重新授权",null,(_,_)=>{if(desk.add.Enabled&&p.Busy=="")_=desk.engine.Login(p);});
-            menu.Items.Add("移除监控",null,(_,_)=>{if(!desk.Locked)desk.Remove(p);});
+            var remove=menu.Items.Add("移除监控",null,(_,_)=>{if(!desk.Locked)desk.Remove(p);});
+            var logout=menu.Items.Add("注销此账号",null,async (_,_)=>{
+                if(desk.Locked||p.Busy!="")return;
+                if(MessageBox.Show(desk,$"注销 {p.Name} 的本机 Codex 登录？\n这不会删除额度助手中的历史记录。","注销账号",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)!=DialogResult.OK)return;
+                p.Busy="正在注销…";desk.UpdateView();
+                try{
+                    await Codex.Logout(p,CancellationToken.None);
+                    p.NeedsLogin=true;p.Error="已注销，请重新授权";p.Next=0;
+                    desk.db.Log(p,"已注销本机登录");desk.engine.Save();
+                }catch(Exception ex){desk.db.Log(p,"注销失败 · "+Engine.Explain(ex));}
+                finally{p.Busy="";desk.UpdateView();}
+            });
+            menu.Opening+=(_,_)=>{
+                remove.Enabled=p.Id!="default";
+                logout.Enabled=p.Busy==""&&!desk.Locked;
+            };
             more=ActionButton(this,"更多  ▾",690,56,108,()=>menu.Show(this,login.Left,90));
             Disposed+=(_,_)=>menu.Dispose();
             login.Anchor=more.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-            more.Visible=p.Id!="default";
+            more.Visible=true;
             info=Caption(this,"",17,104,462,31);last=Caption(this,"",483,104,310,31);
             last.Anchor=AnchorStyles.Top|AnchorStyles.Right;last.TextAlign=ContentAlignment.MiddleRight;
         }
@@ -370,7 +469,7 @@ class Desk:Form
             var current=p.Id=="default";
             name.Text=p.Name+(current?(p.Error==""?"  ·  当前":"  ·  核对中"):"");
             login.Text=p.NeedsLogin?"重新授权":current?"打开客户端":"一键换号";
-            more.Visible=!current;
+            more.Visible=true;
             enabled.Enabled=!desk.Locked;
             open.Enabled=!desk.Locked&&s!=null&&p.Error==""&&!p.Busy.StartsWith("请在浏览器");
             account.Text=s==null?"等待登录":s.Mask+" · "+s.Plan;

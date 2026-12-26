@@ -61,6 +61,7 @@ static class Program
         if(!first){show.Set();return 0;}
         try{
             Directory.CreateDirectory(Store.Root);
+            Desk.RefreshPinnedIcon();
             using var window=new Desk(Store.Load(),args.Contains("--tray"));
             using var activation=new System.Windows.Forms.Timer{Interval=400};
             activation.Tick+=(_,_)=>{if(show.WaitOne(0))window.Reveal();};

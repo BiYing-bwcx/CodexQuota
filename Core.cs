@@ -36,6 +36,7 @@ record Snapshot(string Key,string Mask,string Plan,Window? Five, Window? Week,bo
             data["ordinaryUsageAllowed"]?.GetValue<bool>(),limits["rateLimitReachedType"]!=null||limits["spendControlReached"]?.GetValue<bool>()==true);
     }
 }
+record LoginIdentity(string Key,string Mask,string Plan);
 class Problem(string message): Exception(message);
 class RpcIssue(string method,int code,string detail):Exception($"{method} · {Describe(detail)} ({code})"){
     public static string Describe(string value){
@@ -110,7 +111,7 @@ class Store
             for(int n=2;Profiles.Any(x=>x.Name==name);n++)name=label+" "+n;
             match=new Profile{Name=name,Auto=false};
             Profiles.Add(match);
-        }else if(!match.NeedsLogin)match.ReserveId=match.Id;
+        }else match.ReserveId=match.Id;
         old.NeedsLogin=old.ReserveId==null;
         old.Id=old.ReserveId??Guid.NewGuid().ToString("N");
         old.ReserveId=null;
@@ -205,6 +206,15 @@ sealed class Codex : IDisposable
         }
         return info;
     }
+    public static async Task Logout(Profile p,CancellationToken ct){
+        Directory.CreateDirectory(Store.Work);Directory.CreateDirectory(p.Home);
+        var info=StartInfo(p);
+        info.CreateNoWindow=true;info.RedirectStandardOutput=true;info.RedirectStandardError=true;
+        info.ArgumentList.Add("logout");
+        using var process=Process.Start(info)??throw new Problem("无法启动注销操作");
+        await process.WaitForExitAsync(ct);
+        if(process.ExitCode!=0)throw new Problem("注销失败，请在客户端或终端中完成退出");
+    }
     public Codex(Profile p,bool login=false){
         Directory.CreateDirectory(Store.Work);
         Directory.CreateDirectory(p.Home);
@@ -255,7 +265,7 @@ sealed class Codex : IDisposable
         }
     }
     async Task Initialize(Profile p,CancellationToken ct){
-        var init=await Call("initialize",new{clientInfo=new{name="quota_desk",title="Quota Desk",version="1.2.0"},capabilities=new{experimentalApi=true}},ct);
+        var init=await Call("initialize",new{clientInfo=new{name="quota_desk",title="Quota Desk",version="1.2.1"},capabilities=new{experimentalApi=true}},ct);
         if(!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Home)),Path.TrimEndingDirectorySeparator(init["codexHome"]?.ToString()??""),StringComparison.OrdinalIgnoreCase))
             throw new Problem("账号目录不匹配，已停止");
         await Send(new{method="initialized",@params=new{}},ct);
@@ -265,6 +275,26 @@ sealed class Codex : IDisposable
         if(list["sessions"] is not JsonArray sessions||sessions.Count==0)return null;
         if(single&&sessions.Count!=1)throw new Problem("目录包含多个登录，已停止交换。");
         return sessions.SingleOrDefault(x=>x?["isActive"]?.GetValue<bool>()==true);
+    }
+    public async Task<LoginIdentity> Identity(Profile p,CancellationToken ct){
+        await Initialize(p,ct);
+        JsonNode? active=null;
+        try{active=await Active(ct,false);}catch(RpcIssue){}
+        JsonNode? account=null;
+        var email=active?["email"]?.ToString()?.Trim().ToLowerInvariant()??"";
+        var workspace=active?["selectedWorkspaceAccountId"]?.ToString()??"";
+        if(string.IsNullOrWhiteSpace(email)||string.IsNullOrWhiteSpace(workspace)){
+            account=(await Call("account/read",new{refreshToken=false},ct))["account"];
+            if(account?["type"]?.ToString()!="chatgpt")throw new Problem("请先登录 ChatGPT 账号");
+            email=account["email"]?.ToString()?.Trim().ToLowerInvariant()??"";
+            workspace=account["accountId"]?.ToString()??account["id"]?.ToString()??"";
+        }
+        if(string.IsNullOrWhiteSpace(email)||string.IsNullOrWhiteSpace(workspace))
+            throw new Problem("无法确认账号身份");
+        var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(workspace+"|"+email)));
+        var at=email.IndexOf('@');
+        var mask=at>0?email[..Math.Min(2,at)]+"•••"+email[at..]:"ChatGPT";
+        return new LoginIdentity(key,mask,account?["planType"]?.ToString()??p.Last?.Plan??"");
     }
     public async Task<Snapshot> Inspect(Profile p,CancellationToken ct){
         await Initialize(p,ct);
