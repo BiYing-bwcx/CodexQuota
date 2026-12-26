@@ -170,9 +170,9 @@ class Store
         if(Events.Count>200) Events.RemoveRange(200,Events.Count-200);
     }
     public string Reason(Profile p,long now){
+        if(TimerPaused(now))return "定时暂停自动刷新 · "+TimerSummary(now);
         if(p.Error!="")return p.Error;
         if(p.Retry!="")return p.Retry;
-        if(TimerPaused(now))return "定时暂停自动刷新 · "+TimerSummary(now);
         if(p.Last is not Snapshot s)return "等待读取额度";
         if(Paused || !p.Auto)return "仅监控";
         if(now-p.Checked>120 || now<p.Checked)return "等待刷新";

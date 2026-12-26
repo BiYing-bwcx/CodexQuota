@@ -56,6 +56,7 @@ class Engine(Store db, Action changed, Action<string> notice)
         Tick();
     }
     async Task Check(Profile p){
+        if(db.TimerPaused(Store.Now))return;
         p.Busy="正在刷新…";changed();
         string? sentKey=null;
         try{
@@ -65,6 +66,7 @@ class Engine(Store db, Action changed, Action<string> notice)
             // Read the active identity before the quota endpoint. A desktop account
             // can change while rateLimits/read is temporarily unavailable.
             var identity=await client.Identity(p,timeout.Token);
+            if(db.TimerPaused(Store.Now))return;
             if(p.Last!=null&&p.Last.Key!=identity.Key){
                 if(p.Id=="default"){
                     if(Switching||db.Profiles.Any(x=>x.Last?.Key==identity.Key&&x.Busy!="")){
@@ -77,6 +79,7 @@ class Engine(Store db, Action changed, Action<string> notice)
                 throw new Problem("登录与原账号不符，请重新授权原账号");
             }
             var s=await client.Inspect(p,timeout.Token);
+            if(db.TimerPaused(Store.Now))return;
             var previous=p.Last;
             var now=Store.Now;
             if(previous!=null&&previous.Key!=s.Key){
@@ -99,7 +102,7 @@ class Engine(Store db, Action changed, Action<string> notice)
             p.Busy="正在准备临时会话…";changed();
             var thread=await client.Prepare(timeout.Token);
             now=Store.Now;
-            if(db.Reason(p,now)!=""||stop.IsCancellationRequested||Switching)return;
+            if(db.TimerPaused(now)||db.Reason(p,now)!=""||stop.IsCancellationRequested||Switching)return;
             // Reserve before any model request, including concurrent profiles of the same account.
             db.Attempts[s.Key]=new(now,"已提交，结果待确认");
             db.Log(p,"额度已满，发送一次 ok 请求");
