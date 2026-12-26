@@ -16,7 +16,7 @@
 - 修复换号后的空白窗口、桌面端重复启动和任务栏图标刷新
 - 换号只启动一个桌面客户端，不再打开交互式 CLI
 
-**[下载 CodexQuota.exe](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota.exe)** · [下载完整源码与程序](https://github.com/BiYing-bwcx/CodexQuota/archive/refs/heads/main.zip) · [校验值](SHA256SUMS.txt) · [编译说明](BUILD.md)
+**[下载 CodexQuota.exe](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota.exe)** · [下载 v1.2.2 程序包](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota-v1.2.2-win-x64.zip) · [下载完整源码与程序](https://github.com/BiYing-bwcx/CodexQuota/archive/refs/heads/main.zip) · [校验值](SHA256SUMS.txt) · [编译说明](BUILD.md)
 
 > **首次运行前请注意**　默认开启「自动 ok」。当账号符合条件时，助手会发出一次真实模型请求，可能在首次启动时触发。只想监测可以点「暂停自动」。换号会关闭运行中的 Codex 任务，请先保存工作。
 
