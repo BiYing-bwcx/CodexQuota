@@ -1,0 +1,17 @@
+bin/
+obj/
+app/
+staged/
+observe.txt
+check.txt
+simulation.txt
+state.json*
+auth.json*
+*.tmp
+seed.json
+accounts/
+*.user
+*.log
+live.txt
+.vs/
+*.zip
