@@ -47,6 +47,11 @@ static class Checks
             var unknown=manual.MatchDesktop(known,sample with{Key="C"});
             Verify(unknown.Id=="default"&&!unknown.Auto&&known.Id==storage&&manual.Profiles.Count==3,"unknown account separate, reserve restored");
             Verify(manual.MatchDesktop(unknown,sample)==original&&!original.NeedsLogin&&original.Auto&&manual.Profiles.Count(x=>x.Id=="default")==1,"manual return restores identity");
+            var duplicateA=new Profile{Id=Guid.NewGuid().ToString("N"),Last=sample with{Key="D"},Name="20270123"};
+            var duplicateB=new Profile{Id=Guid.NewGuid().ToString("N"),Last=sample with{Key="D"},Name="20270123_temp"};
+            var duplicateStore=new Store{Profiles=[new Profile{Last=sample,Name="current"},duplicateA,duplicateB]};
+            var switched=duplicateStore.MatchDesktop(duplicateStore.Profiles[0],sample with{Key="D"});
+            Verify(switched.Id=="default"&&duplicateStore.Profiles.Count==3&&duplicateStore.Profiles.Count(x=>x.Last?.Key=="D")==2,"intentional duplicate identities stay separate");
             Profile Item(string label,int week,int five,long wr,long fr)=>new(){
                 Name=label,Last=sample with{Week=new(100-week,now+wr),Five=new(100-five,now+fr)},Checked=now
             };

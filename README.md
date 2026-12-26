@@ -1,6 +1,20 @@
 # Codex 额度助手
 
-**Windows x64 · v1.2.1**　同时查看多个 Codex 账号的 5 小时额度、周额度和重置倒计时。在列表里切换已授权账号，关闭窗口后仍可在系统托盘查看状态。这是独立开发的工具，和 OpenAI 官方客户端分开运行。
+**Windows x64 · v1.2.2**　同时查看多个 Codex 账号的 5 小时额度、周额度和重置倒计时。在列表里切换已授权账号，关闭窗口后仍可在系统托盘查看状态。这是独立开发的工具，和 OpenAI 官方客户端分开运行。
+
+## 版本记录
+
+### v1.2.2
+
+- 修复身份检查后再次初始化 app-server 导致 `initialize -32600` 的问题
+- 保留手动创建的同身份备用配置，不自动合并或删除重复账号
+- 刷新后立即重新计算额度排序
+- 当前账号也显示“更多”菜单，提供重新授权、注销和移除监控入口
+
+### v1.2.1
+
+- 修复换号后的空白窗口、桌面端重复启动和任务栏图标刷新
+- 换号只启动一个桌面客户端，不再打开交互式 CLI
 
 **[下载 CodexQuota.exe](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota.exe)** · [下载完整源码与程序](https://github.com/BiYing-bwcx/CodexQuota/archive/refs/heads/main.zip) · [校验值](SHA256SUMS.txt) · [编译说明](BUILD.md)
 

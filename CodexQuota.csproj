@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>CodexQuota.ico</ApplicationIcon>
-    <Version>1.2.1</Version>
+    <Version>1.2.2</Version>
     <Product>Codex 额度助手</Product>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,5 +19,9 @@
   <ItemGroup>
     <Compile Remove="staged/**/*.cs" />
     <EmbeddedResource Include="CodexQuota.ico" LogicalName="CodexQuota.ico" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PersonalPackage)'=='true'">
+    <EmbeddedResource Include="staged\seed.json" LogicalName="profiles.json" />
+    <EmbeddedResource Include="staged\cli.zip" LogicalName="cli.zip" />
   </ItemGroup>
 </Project>

@@ -103,7 +103,11 @@ class Store
     public DesktopTransfer? Transfer {get;set;}
     public Profile MatchDesktop(Profile old,Snapshot actual){
         if(old.Id!="default"||old.Last==null||old.Last.Key==actual.Key)return old;
-        var match=Profiles.SingleOrDefault(x=>x.Last?.Key==actual.Key);
+        // More than one saved profile may intentionally point at the same
+        // identity. Keep every profile and choose one non-default row for the
+        // desktop slot instead of throwing or merging the duplicates.
+        var match=Profiles.FirstOrDefault(x=>x.Id!="default"&&x.Last?.Key==actual.Key)
+            ?? Profiles.FirstOrDefault(x=>x.Last?.Key==actual.Key);
         if(match?.Busy.Length>0)throw new Problem("正在核对当前账号");
         if(match==null){
             var label="客户端 "+actual.Mask;
@@ -175,6 +179,7 @@ sealed class Codex : IDisposable
 {
     readonly Process proc;
     int seq;
+    bool initialized;
     public static string? Bundled(){
         using var stream=typeof(Codex).Assembly.GetManifestResourceStream("cli.zip");
         if(stream==null)return null;
@@ -265,10 +270,12 @@ sealed class Codex : IDisposable
         }
     }
     async Task Initialize(Profile p,CancellationToken ct){
-        var init=await Call("initialize",new{clientInfo=new{name="quota_desk",title="Quota Desk",version="1.2.1"},capabilities=new{experimentalApi=true}},ct);
+        if(initialized)return;
+        var init=await Call("initialize",new{clientInfo=new{name="quota_desk",title="Quota Desk",version="1.2.2"},capabilities=new{experimentalApi=true}},ct);
         if(!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Home)),Path.TrimEndingDirectorySeparator(init["codexHome"]?.ToString()??""),StringComparison.OrdinalIgnoreCase))
             throw new Problem("账号目录不匹配，已停止");
         await Send(new{method="initialized",@params=new{}},ct);
+        initialized=true;
     }
     async Task<JsonNode?> Active(CancellationToken ct,bool single){
         var list=await Call("accountSession/list",new{refreshWorkspaceMetadata=false},ct);

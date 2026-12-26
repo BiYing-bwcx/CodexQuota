@@ -15,17 +15,17 @@ type simulation.txt
 
 普通版运行需要 .NET 8 桌面运行时和本机 Codex CLI。正式运行与原助手共用当前用户状态和单实例锁，先退出旧助手再启动新程序。日常使用见 README.md。
 
-## 独立检查图标和演示界面
+## 重建个人便携版
+
+在已授权账号的原电脑上运行。需要 Python 3.9 或以上，以及本机官方客户端安装的命令行工具。打包脚本从本机助手配置提取名称、指纹、掩码、套餐与开关，自动寻找 CLI 目录。也可以在 pack_seed.py 后传入含 codex.exe 的可信目录。若历史版 CLI 不再可用，新打包的 CLI 版本会有差异。
 
 ~~~bat
-app\CodexQuota.exe --check-icons
-echo %ERRORLEVEL%
-app\CodexQuota.exe --preview preview.png
+python pack_seed.py
+dotnet publish -c Release -r win-x64 --self-contained true -p:PersonalPackage=true -p:IncludeNativeLibrariesForSelfExtract=true -p:RuntimeFrameworkVersion=8.0.34 -o staged\portable
+python make_personal_zip.py
 ~~~
 
-图标测试短暂打开演示窗口并注册托盘图标，验证 EXE 中的图案、窗口大小图标和托盘配置。退出码 0 表示通过。截图模式使用虚拟账号。这两个命令均不连接真实账号。图标源文件为 CodexQuota.ico，编译时同时写入 Windows 可执行文件与程序集资源。
-
-构建输出位于 app 目录，仓库根目录的 CodexQuota.exe 是已编译的发布版本。更新发布文件时请同步更新 SHA256SUMS.txt。请勿提交任何本机配置或登录缓存。
+产物为 CodexQuota-Personal-win-x64.zip，脚本会测试解压后的程序。个人包含身份配置，仅供自己使用。新电脑首次需重新授权。源码包不含个人预置数据、运行库和 CLI 二进制文件。
 
 ## 代码导览
 
