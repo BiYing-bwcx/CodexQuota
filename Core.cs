@@ -72,6 +72,7 @@ class Profile
     [System.Text.Json.Serialization.JsonIgnore] public int Failures;
 }
 record Attempt(long At,string Result);
+record TimerPlan(long At,bool RepeatDaily);
 class Store
 {
     public static string Root {get;internal set;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexQuotaDesk");
@@ -83,6 +84,23 @@ class Store
     public Dictionary<string,Attempt> Attempts {get;set;}=new();
     public List<string> Events {get;set;}=[];
     public bool Paused {get;set;}
+    public TimerPlan? Timer {get;set;}
+    public bool AdvanceTimer(long now){
+        if(Timer is not { } plan||plan.At>now)return false;
+        if(!plan.RepeatDaily){Timer=null;return true;}
+        var local=DateTimeOffset.FromUnixTimeSeconds(now).LocalDateTime;
+        var scheduled=DateTimeOffset.FromUnixTimeSeconds(plan.At).LocalDateTime;
+        var next=local.Date.Add(scheduled.TimeOfDay);
+        if(next<=local)next=next.AddDays(1);
+        Timer=new TimerPlan(new DateTimeOffset(next,TimeZoneInfo.Local.GetUtcOffset(next)).ToUnixTimeSeconds(),true);
+        return true;
+    }
+    public bool TimerPaused(long now)=>Timer is { } plan&&plan.At>now&&plan.At-now<=6*60*60;
+    public string TimerSummary(long now){
+        if(Timer is not { } plan)return "未设置定时";
+        var at=DateTimeOffset.FromUnixTimeSeconds(plan.At).LocalDateTime;
+        return plan.RepeatDaily?$"永久 · 每天 {at:HH:mm}（下次 {at:MM/dd HH:mm}）":$"一次 · {at:yyyy/MM/dd HH:mm}";
+    }
     public IEnumerable<Profile> Ordered(bool week,bool five){
         if(!week&&!five)return Profiles;
         static double Left(Window? w)=>w==null?-1:100-w.Used;
@@ -154,6 +172,7 @@ class Store
     public string Reason(Profile p,long now){
         if(p.Error!="")return p.Error;
         if(p.Retry!="")return p.Retry;
+        if(TimerPaused(now))return "定时暂停自动刷新 · "+TimerSummary(now);
         if(p.Last is not Snapshot s)return "等待读取额度";
         if(Paused || !p.Auto)return "仅监控";
         if(now-p.Checked>120 || now<p.Checked)return "等待刷新";

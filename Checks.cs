@@ -69,6 +69,12 @@ static class Checks
             Verify(zeros.Ordered(true,true).First().Name=="E","all five exhausted, earliest reset first");
             zeros.Profiles=[Item("L",0,88,500,20),Item("E",0,4,200,10)];
             Verify(zeros.Ordered(true,true).First().Name=="E","all week exhausted, earliest weekly first");
+            var timerStore=new Store{Timer=new TimerPlan(now+5*60*60,false)};
+            Verify(timerStore.TimerPaused(now),"timer pauses inside six-hour window");
+            Verify(!timerStore.TimerPaused(now+5*60*60),"timer resumes at one-shot time");
+            Verify(timerStore.AdvanceTimer(now+5*60*60)&&timerStore.Timer==null,"one-shot timer clears at trigger");
+            timerStore.Timer=new TimerPlan(now-1,true);
+            Verify(timerStore.AdvanceTimer(now)&&timerStore.Timer is {At:>0,RepeatDaily:true}&&timerStore.Timer.At>now,"daily timer advances to next day");
             var failing=sorted.Profiles[3];
             var engine=new Engine(sorted,()=>{},_=>{});
             engine.RecordFailure(failing,"timeout",true);

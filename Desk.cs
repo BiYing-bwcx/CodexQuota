@@ -10,7 +10,7 @@ class Desk:Form
     readonly System.Windows.Forms.Timer timer=new(){Interval=1000};
     readonly Panel list=new(){AutoScroll=true};
     readonly List<(Profile profile,Row row)> rows=[];
-    readonly Button pause,refresh,add;
+    readonly Button pause,refresh,add,timerButton;
     readonly CheckBox weekSort,fiveSort;
     CheckBox SortButton(string title,int left){
         var b=new CheckBox{Appearance=Appearance.Button,Checked=true,FlatStyle=FlatStyle.Flat,Font=Face(13,true),
@@ -125,7 +125,8 @@ class Desk:Form
         Caption(this,"Codex 额度助手",24,15,210,38,24,true);
         weekSort=SortButton("按周额度排",245);
         fiveSort=SortButton("按 5h 额度排",370);
-        summary=Caption(this,"",25,58,535,24);
+        summary=Caption(this,"",25,58,350,24);
+        timerButton=ActionButton(this,"定时",390,54,108,ConfigureTimer);
         refresh=ActionButton(this,"立即刷新",507,24,100,RefreshAll);
         pause=ActionButton(this,"暂停自动",617,24,100,Toggle);
         add=ActionButton(this,"＋ 添加账号",727,24,112,AddAccount,true);
@@ -168,6 +169,7 @@ class Desk:Form
         });
         menu.Items.Add("刷新所有账号",null,(_,_)=>RefreshAll());
         menu.Items.Add("暂停 / 恢复自动请求",null,(_,_)=>Toggle());
+        menu.Items.Add("设置定时自动刷新",null,(_,_)=>ConfigureTimer());
         menu.Items.Add("退出",null,(_,_)=>Quit());
         tray.Icon=trayIcon;tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Reveal();
         if(!preview)tray.Visible=true;
@@ -200,6 +202,41 @@ class Desk:Form
         if(Locked)return;
         foreach(var p in db.Profiles)if(p.Busy=="")p.Next=0;
         engine.Tick();UpdateView();
+    }
+    void ConfigureTimer(){
+        if(Locked)return;
+        var now=DateTime.Now;
+        var existing=db.Timer;
+        var form=new Form{Text="定时自动刷新",ClientSize=new(430,236),StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Face(13),BackColor=bg};
+        Caption(form,"设置自动刷新定时",20,12,380,28,16,true);
+        Caption(form,"模式",20,48,55,28);
+        var kind=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(13)};
+        kind.Items.AddRange(["明天（一次）","指定日期（一次）","每天永久"]);kind.SetBounds(78,47,180,29);form.Controls.Add(kind);
+        Caption(form,"日期",20,86,55,28);
+        var date=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="yyyy年MM月dd日",Font=Face(13),MinDate=now.Date};date.SetBounds(78,85,180,29);form.Controls.Add(date);
+        Caption(form,"时间",20,124,55,28);
+        var time=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="HH:mm",ShowUpDown=true,Font=Face(13)};time.SetBounds(78,123,100,29);form.Controls.Add(time);
+        var hint=Caption(form,"到点前 6 小时停止自动刷新，到点后恢复。",20,157,390,25);
+        var save=ActionButton(form,"保存定时",220,192,100,()=>form.DialogResult=DialogResult.OK,true);
+        var clear=ActionButton(form,"关闭定时",326,192,84,()=>{db.Timer=null;engine.Save();UpdateView();form.DialogResult=DialogResult.Cancel;});
+        form.CancelButton=clear;
+        if(existing is { } plan){
+            var at=DateTimeOffset.FromUnixTimeSeconds(plan.At).LocalDateTime;
+            kind.SelectedIndex=plan.RepeatDaily?2:at.Date==now.Date.AddDays(1)?0:1;
+            date.Value=at.Date<date.MinDate?date.MinDate:at.Date;
+            time.Value=DateTime.Today.Add(at.TimeOfDay);
+        }else{kind.SelectedIndex=0;date.Value=now.Date.AddDays(1);time.Value=DateTime.Today.AddHours(6);}
+        void UpdateMode(){date.Enabled=kind.SelectedIndex==1;hint.Text=kind.SelectedIndex==2?"每天在设定时间恢复，其他时间正常监测。":"到点前 6 小时停止自动刷新，到点后恢复。";}
+        kind.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
+        if(form.ShowDialog(this)!=DialogResult.OK)return;
+        var targetDate=kind.SelectedIndex==0?now.Date.AddDays(1):date.Value.Date;
+        var target=targetDate.Add(time.Value.TimeOfDay);
+        if(kind.SelectedIndex==2&&target<=now)target=target.AddDays(1);
+        if(kind.SelectedIndex!=2&&target<=now){MessageBox.Show(this,"定时时间必须晚于当前时间。","定时自动刷新");return;}
+        db.Timer=new TimerPlan(new DateTimeOffset(target,TimeZoneInfo.Local.GetUtcOffset(target)).ToUnixTimeSeconds(),kind.SelectedIndex==2);
+        db.Log(db.Profiles.FirstOrDefault(p=>p.Id=="default")??db.Profiles[0],"已设置 "+db.TimerSummary(Store.Now));
+        engine.Save();Notify("已设置 "+db.TimerSummary(Store.Now));UpdateView();
     }
     async Task Switch(Profile? target){
         if(Locked&&target!=null||engine.Switching||exiting)return;
@@ -385,7 +422,8 @@ class Desk:Form
         cancel.Visible=engine.Switching;
         add.Enabled=!Locked&&!db.Profiles.Any(p=>p.Busy.StartsWith("请在浏览器"));
         pause.Text=db.Paused?"恢复自动":"暂停自动";
-        summary.Text=$"{db.Profiles.Count} 个登录配置   /   {(db.Paused?"自动请求已暂停":db.Profiles.Count(p=>p.Auto)+" 个启用自动 ok")}   /   每 2 分钟刷新，重置后复查";
+        timerButton.Text=db.Timer==null?"定时":db.TimerPaused(now)?"定时暂停":"定时中";
+        summary.Text=$"{db.Profiles.Count} 个登录配置   /   {(db.Paused?"自动请求已暂停":db.Profiles.Count(p=>p.Auto)+" 个启用自动 ok")}   /   "+db.TimerSummary(now);
         foreach(var pair in rows)pair.row.RefreshData(now);
         // RefreshData can change a profile's quota and therefore its sort key.
         // Re-evaluate after painting the new values, not only before polling.
@@ -397,8 +435,8 @@ class Desk:Form
             log.BeginUpdate();log.Items.Clear();log.Items.AddRange(db.Events.Count==0?["  暂无记录"]:db.Events.ToArray());log.EndUpdate();
         }
         status.Text=engine.Switching?switchStatus:db.Transfer!=null?"登录切换待恢复，监控已暂停。请关闭客户端并重启助手。":
-            engine.SavingFailed?"本地记录写入失败，已阻止新的自动请求。":"换号会关闭客户端及 Codex 终端，请先保存。自动 ok 会消耗额度。关闭窗口后继续托盘监测。";
-        status.ForeColor=engine.SavingFailed||db.Transfer!=null?Color.Firebrick:engine.Switching?teal:muted;
+            engine.SavingFailed?"本地记录写入失败，已阻止新的自动请求。":db.TimerPaused(now)?"定时窗口内已停止自动刷新，等待 "+db.TimerSummary(now)+"。":"换号会关闭客户端及 Codex 终端，请先保存。自动 ok 会消耗额度。关闭窗口后继续托盘监测。";
+        status.ForeColor=engine.SavingFailed||db.Transfer!=null?Color.Firebrick:engine.Switching?teal:db.TimerPaused(now)?teal:muted;
     }
     static string LeftText(Window? w)=>w==null?"—":$"{100-w.Used:0.#}%";
     class Row:Panel

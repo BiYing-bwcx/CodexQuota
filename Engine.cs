@@ -18,9 +18,15 @@ class Engine(Store db, Action changed, Action<string> notice)
     }
     public void Tick(){
         if(stop.IsCancellationRequested||Switching||db.Transfer!=null)return;
+        var now=Store.Now;
+        if(db.AdvanceTimer(now)){
+            Save();
+            notice("定时已到，恢复自动刷新");
+        }
+        if(db.TimerPaused(now))return;
         // Never launch a burst of app servers on refresh or wake.
         if(db.Profiles.Any(p=>p.Busy!=""&&p.Busy!="正在等待 ok…"))return;
-        foreach(var p in db.Profiles.Where(p=>!p.NeedsLogin&&p.Busy==""&&p.Next<=Store.Now).OrderBy(p=>p.Next).Take(1).ToArray())
+        foreach(var p in db.Profiles.Where(p=>!p.NeedsLogin&&p.Busy==""&&p.Next<=now).OrderBy(p=>p.Next).Take(1).ToArray())
             _=Check(p);
     }
     public static string Explain(Exception ex)=>ex switch{
