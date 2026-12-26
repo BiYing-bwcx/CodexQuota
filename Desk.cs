@@ -508,17 +508,19 @@ class Desk:Form
             name.Text=p.Name+(current?(p.Error==""?"  ·  当前":"  ·  核对中"):"");
             login.Text=p.NeedsLogin?"重新授权":current?"打开客户端":"一键换号";
             more.Visible=true;
-            enabled.Enabled=!desk.Locked;
+            var timerPaused=desk.db.TimerPaused(now);
+            enabled.Checked=timerPaused?false:p.Auto;
+            enabled.Enabled=!desk.Locked&&!timerPaused;
             open.Enabled=!desk.Locked&&s!=null&&p.Error==""&&!p.Busy.StartsWith("请在浏览器");
             account.Text=s==null?"等待登录":s.Mask+" · "+s.Plan;
             login.Enabled=desk.add.Enabled&&(current||(p.NeedsLogin?p.Busy=="":s!=null&&p.Error==""&&desk.db.Profiles.Any(a=>a.Id=="default"&&a.Last!=null&&a.Error=="")));
             more.Enabled=desk.add.Enabled&&p.Busy=="";
             five.Set(p.NeedsLogin?null:s?.Five,now);week.Set(p.NeedsLogin?null:s?.Week,now);
             var reason=desk.db.Reason(p,now);
-            info.Text=p.Busy!=""?p.Busy:reason==""?"已回满，等待发送":reason;
-            info.ForeColor=p.Error!=""?Color.Firebrick:p.Retry!=""?Color.DarkGoldenrod:teal;
+            info.Text=timerPaused?"定时暂停自动刷新 · "+desk.db.TimerSummary(now):p.Busy!=""?p.Busy:reason==""?"已回满，等待发送":reason;
+            info.ForeColor=timerPaused?teal:p.Error!=""?Color.Firebrick:p.Retry!=""?Color.DarkGoldenrod:teal;
             var stale=p.Error!=""||p.Retry!="";
-            if(!stale&&p.Busy==""&&s!=null&&(s.Week?.Used>=100||s.Five?.Used>=100)){
+            if(!timerPaused&&!stale&&p.Busy==""&&s!=null&&(s.Week?.Used>=100||s.Five?.Used>=100)){
                 var weekly=s.Week?.Used>=100;
                 var reset=(weekly?s.Week:s.Five)!.Reset;
                 info.Text=(weekly?"周额度":"5h 额度")+"已用完   ·   "+(reset>now?Store.Local(reset)+" 重置":"等待复查");

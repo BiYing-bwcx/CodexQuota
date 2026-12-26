@@ -1,8 +1,14 @@
 # Codex 额度助手
 
-**Windows x64 · v1.2.4**　同时查看多个 Codex 账号的 5 小时额度、周额度和重置倒计时。在列表里切换已授权账号，关闭窗口后仍可在系统托盘查看状态。这是独立开发的工具，和 OpenAI 官方客户端分开运行。
+**Windows x64 · v1.2.5**　同时查看多个 Codex 账号的 5 小时额度、周额度和重置倒计时。在列表里切换已授权账号，关闭窗口后仍可在系统托盘查看状态。这是独立开发的工具，和 OpenAI 官方客户端分开运行。
 
 ## 版本记录
+
+### v1.2.5
+
+- 定时暂停时，账号行统一显示“定时暂停自动刷新”
+- 定时暂停期间隐藏“5h 额度已用完”等旧状态，并临时停用所有“自动 ok”勾选框
+- 定时恢复后重新显示真实额度状态并恢复自动 ok
 
 ### v1.2.4
 
@@ -27,7 +33,7 @@
 - 修复换号后的空白窗口、桌面端重复启动和任务栏图标刷新
 - 换号只启动一个桌面客户端，不再打开交互式 CLI
 
-**[下载 CodexQuota.exe](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota.exe)** · [下载 v1.2.4 程序包](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota-v1.2.4-win-x64.zip) · [下载 v1.2.4 源码包](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota-Source-v1.2.4-win-x64.zip) · [校验值](SHA256SUMS.txt) · [编译说明](BUILD.md)
+**[下载 CodexQuota.exe](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota.exe)** · [下载 v1.2.5 程序包](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota-v1.2.5-win-x64.zip) · [下载 v1.2.5 源码包](https://github.com/BiYing-bwcx/CodexQuota/raw/refs/heads/main/CodexQuota-Source-v1.2.5-win-x64.zip) · [校验值](SHA256SUMS.txt) · [编译说明](BUILD.md)
 
 > **首次运行前请注意**　默认开启「自动 ok」。当账号符合条件时，助手会发出一次真实模型请求，可能在首次启动时触发。只想监测可以点「暂停自动」。换号会关闭运行中的 Codex 任务，请先保存工作。
 
